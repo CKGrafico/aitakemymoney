@@ -111,6 +111,14 @@ New plans and models appear in the dropdowns automatically. To change the starti
 - **Speed:** a gain of up to 5% is "about the same speed".
 - **Prices:** Google's plan prices are rounded.
 
+## Metadata
+
+`createMetadata` in `lib/metadata.ts` sets each page's title, description, canonical link and social tags. Shared setups use the homepage as their canonical link. If the site's address changes, update `SITE_URL` in the same file. If the background color changes, update `THEME_COLOR` there and `--background` in `app/globals.css`.
+
+Each page's `opengraph-image.tsx` creates a social image that looks like the site. They use [Takumi](https://takumi.kane.tw/docs/) and share cards, colors and a font from `lib/social-image.tsx`. If the site's colors change, update `COLORS` there too. The homepage image compares one option from each company with known usage, based on the default setup. The `/top` image shows the current high-end picks.
+
+The images are created once, during the build. Keep `await renderSocialImage` outside the exported function, or they'll be created on request. `next.config.ts` keeps Takumi's native code (`@takumi-rs/core`) out of the bundle. The Inter font comes from `@fontsource-variable/inter`.
+
 ## Text styles
 
 Use one of these styles from `app/globals.css` for all text. Each one sets the size, line height and weight together. `display` and `title` also set the letter spacing.
