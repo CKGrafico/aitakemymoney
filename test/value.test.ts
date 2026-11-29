@@ -674,6 +674,28 @@ test("when your usage is unknown, options on your plan come before other plans",
   }
 });
 
+test("when a model's usage is unknown, a match on your plan is picked before other plans", () => {
+  let ownPlanPicks = 0;
+  for (const setup of allSetups(CATALOG)) {
+    if (!setup.plan.usage || monthlyTasks(setup) !== undefined) continue;
+    const ownMatches = allSetups(CATALOG)
+      .filter(
+        ({ plan, model, run }) =>
+          plan === setup.plan &&
+          !MODELS_WITH_UNKNOWN_USAGE.has(model.id) &&
+          modelLevel(model) === modelLevel(setup.model) &&
+          run.score >= setup.run.score &&
+          run.codingAccuracy >= setup.run.codingAccuracy &&
+          run.minutesPerTask <= setup.run.minutesPerTask,
+      )
+      .sort((a, b) => a.run.costPerTask - b.run.costPerTask);
+    if (ownMatches.length === 0) continue;
+    ownPlanPicks += 1;
+    assert.deepEqual(recommend(CATALOG, setup).pick, ownMatches[0], setupLabel(setup));
+  }
+  assert.ok(ownPlanPicks > 0);
+});
+
 test("a smaller plan from the same company is never a close call", () => {
   const smaller = createPlan("smaller", "Anthropic", 20, { main: 50, high: 500 });
   const result = recommend({ plans: [myPlan, smaller], models: [mine] }, current);
@@ -710,13 +732,13 @@ test("describes speed, savings, work and accuracy", () => {
     const pick = { plan, model, run: model.runs[0] };
     return describeSwitch(current, { pick, usageRatio: 4.2 });
   };
-  assert.equal(describe(1.5), "It’s 85% faster and does about 4.2x the work.");
-  assert.equal(describe(5.652), "It’s 43% faster and does about 4.2x the work.");
+  assert.equal(describe(1.5), "It takes 85% less time per task and does about 4.2x the work.");
+  assert.equal(describe(5.652), "It takes 43% less time per task and does about 4.2x the work.");
   assert.equal(describe(9.5), "It’s about the same speed and does about 4.2x the work.");
-  assert.equal(describe(9.4), "It’s 6% faster and does about 4.2x the work.");
+  assert.equal(describe(9.4), "It takes 6% less time per task and does about 4.2x the work.");
   assert.equal(
     describe(5, 20),
-    "It’s 50% faster, costs $80 less a month and does about 4.2x the work.",
+    "It takes 50% less time per task, costs $80 less a month and does about 4.2x the work.",
   );
   assert.equal(
     describeAccuracy(mine.runs[0], createModel("a", "OpenAI", { codingAccuracy: 41.4 }).runs[0]),

@@ -1,4 +1,4 @@
-import { formatAccuracy } from "./format.ts";
+import { formatAccuracy, isClearlyFaster } from "./format.ts";
 import { EFFORTS, modelLevel, type Effort, type Model, type Run } from "./models.ts";
 import { MODELS_WITH_UNKNOWN_USAGE, type Plan } from "./plans.ts";
 import { monthlyApiValue, type Usage } from "./usage.ts";
@@ -10,6 +10,8 @@ export type Catalog = { plans: Plan[]; models: Model[] };
 export const MIN_USAGE_GAIN_PERCENT = 10;
 
 const MIN_USAGE_RATIO = 1 + MIN_USAGE_GAIN_PERCENT / 100;
+
+export const MIN_TRADE_OFF_QUALITY_PERCENT = 80;
 
 export const modelsInPlan = (models: Model[], { lab, excludedModels = [] }: Plan) =>
   models.filter((model) => model.lab === lab && !excludedModels.includes(model.id));
@@ -82,6 +84,11 @@ const affordableMatches = (catalog: Catalog, current: Setup) => {
     .sort(byMostTasks);
 };
 
+const findOwnPlanAlternative = (matches: Setup[], current: Setup) =>
+  monthlyTasks(current) === undefined
+    ? matches.find(({ plan }) => plan === current.plan)
+    : undefined;
+
 const matchesOnUnknownPlan = (
   { models }: Catalog,
   current: Setup,
@@ -106,7 +113,12 @@ const findCloseRival = (matches: Setup[], kept: Setup) => {
 };
 
 export type Recommendation =
-  | { kind: "stay"; pick: Setup; closeRival: Setup | undefined }
+  | {
+      kind: "stay";
+      pick: Setup;
+      closeRival: Setup | undefined;
+      tradeOff: Setup | undefined;
+    }
   | {
       kind: "switch";
       pick: Setup;
@@ -135,12 +147,17 @@ export const recommend = (catalog: Catalog, current: Setup): Recommendation => {
     const isRuledOut = minimum && monthlyTasks(best)! / minimum.tasks <= MIN_USAGE_RATIO;
     return isRuledOut
       ? { kind: "unknown", pick: undefined, minimum }
-      : { kind: "unknown", pick: best };
+      : { kind: "unknown", pick: findOwnPlanAlternative(matches, current) ?? best };
   }
 
   const usageRatio = monthlyTasks(best)! / currentTasks;
   if (usageRatio < MIN_USAGE_RATIO) {
-    return { kind: "stay", pick: current, closeRival: findCloseRival(matches, current) };
+    return {
+      kind: "stay",
+      pick: current,
+      closeRival: findCloseRival(matches, current),
+      tradeOff: findTradeOff(catalog, current),
+    };
   }
 
   const changesPlan = best.plan !== current.plan;
@@ -217,6 +234,27 @@ export const comparedSetups = (catalog: Catalog, current: Setup, pick: Setup | u
   );
 };
 
+const keepsEnoughQuality = (run: Run, current: Run) => {
+  const minimum = MIN_TRADE_OFF_QUALITY_PERCENT / 100;
+  return (
+    run.score >= current.score * minimum && run.codingAccuracy >= current.codingAccuracy * minimum
+  );
+};
+
+const hasClearGain = (run: Run, current: Run) =>
+  run.score > current.score ||
+  run.codingAccuracy > current.codingAccuracy ||
+  isClearlyFaster(current, run);
+
+const findTradeOff = (catalog: Catalog, current: Setup) =>
+  comparedSetups(catalog, current, current).find(
+    (setup) =>
+      setup.plan !== current.plan &&
+      (monthlyTasks(setup) ?? 0) / monthlyTasks(current)! >= MIN_USAGE_RATIO &&
+      keepsEnoughQuality(setup.run, current.run) &&
+      hasClearGain(setup.run, current.run),
+  );
+
 const monthlyApiValueLimit = (plans: Plan[], plan: Plan) =>
   Math.min(
     ...plans.flatMap((bigger) =>
@@ -279,7 +317,10 @@ export const plansThatMustWin = (
   });
 
 export const plansNotCompared = (catalog: Catalog, current: Setup) => {
-  const [best] = affordableMatches(catalog, current);
+  const matches = affordableMatches(catalog, current);
+  if (findOwnPlanAlternative(matches, current)) return { plans: [], mustWin: [] };
+
+  const [best] = matches;
   const bestTasks = best ? monthlyTasks(best)! : 0;
   const currentTasks = monthlyTasks(current) ?? findMinimumUsage(catalog, current)?.tasks ?? 0;
   const minTasksToSwitch = currentTasks * MIN_USAGE_RATIO;
