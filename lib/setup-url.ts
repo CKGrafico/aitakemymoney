@@ -5,9 +5,10 @@ import { closestRun, modelsInPlan, type Setup } from "./value.ts";
 export const SETUP_PARAMS = ["plan", "model", "effort"] as const;
 
 type SetupParam = (typeof SETUP_PARAMS)[number];
+export type SetupIds = Record<SetupParam, string>;
 type ReadableParams = { get: (name: string) => string | null };
 
-const DEFAULT_IDS: Record<SetupParam, string> = {
+const DEFAULT_IDS: SetupIds = {
   plan: "claude-ultra",
   model: "claude-opus-5-5",
   effort: "medium",
@@ -29,6 +30,11 @@ export const readSetup = (params: ReadableParams): Setup => {
   const model = findById(MODELS, params.get("model")) ?? findById(MODELS, DEFAULT_IDS.model)!;
   const effort = params.get("effort");
   return resolveSetup(plan, model, isEffort(effort) ? effort : (DEFAULT_IDS.effort as Effort));
+};
+
+export const readSetupWithDefaults = (params: ReadableParams, defaultSearch: string) => {
+  const defaults = new URLSearchParams(defaultSearch);
+  return readSetup({ get: (name) => params.get(name) ?? defaults.get(name) });
 };
 
 export const DEFAULT_SETUP = readSetup(new URLSearchParams());

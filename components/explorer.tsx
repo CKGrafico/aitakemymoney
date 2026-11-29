@@ -21,7 +21,7 @@ import {
   runLabel,
 } from "@/lib/format";
 import { modelLevel } from "@/lib/models";
-import { DEFAULT_SETUP, readSetup, resolveSetup, writeSetup } from "@/lib/setup-url";
+import { readSetup, readSetupWithDefaults, resolveSetup, writeSetup } from "@/lib/setup-url";
 import {
   MIN_USAGE_GAIN_PERCENT,
   comparedSetups,
@@ -178,12 +178,14 @@ function Verdict({ current, recommendation }: VerdictProps) {
 const saveSetupInUrl = (setup: Setup) =>
   window.history.replaceState(null, "", writeSetup(window.location.search, setup));
 
-export function Explorer() {
-  return <SetupExplorer current={readSetup(useSearchParams())} />;
+type ExplorerProps = { defaultSearch?: string };
+
+export function Explorer({ defaultSearch = "" }: ExplorerProps) {
+  return <SetupExplorer current={readSetupWithDefaults(useSearchParams(), defaultSearch)} />;
 }
 
-export function DefaultExplorer() {
-  return <SetupExplorer current={DEFAULT_SETUP} />;
+export function StaticExplorer({ defaultSearch = "" }: ExplorerProps) {
+  return <SetupExplorer current={readSetup(new URLSearchParams(defaultSearch))} />;
 }
 
 function SetupExplorer({ current }: { current: Setup }) {
