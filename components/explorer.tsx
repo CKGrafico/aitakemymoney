@@ -6,6 +6,7 @@ import { PlanComparison } from "@/components/plan-comparison";
 import { SetupForm } from "@/components/setup-form";
 import { CATALOG } from "@/lib/catalog";
 import {
+  couldBeBetter,
   describeAccuracy,
   describeSpeed,
   describeSwitch,
@@ -16,9 +17,11 @@ import {
 import { MODELS, SNAPSHOT, type Effort } from "@/lib/models";
 import { PLANS } from "@/lib/plans";
 import {
+  MIN_USAGE_GAIN_PERCENT,
   closestRun,
+  comparedSetups,
   modelsInPlan,
-  plansWithoutEstimate,
+  plansNotCompared,
   recommend,
   type Recommendation,
   type Setup,
@@ -33,7 +36,9 @@ type VerdictProps = { current: Setup; recommendation: Recommendation };
 const getAnswer = (current: Setup, { kind, pick }: Recommendation) => {
   if (kind === "unknown") {
     return {
-      headline: `Usage limit unknown for ${planLabel(current.plan)}.`,
+      headline: current.plan.usage
+        ? `Usage unknown for ${current.model.name}.`
+        : `Usage limit unknown for ${planLabel(current.plan)}.`,
       action:
         pick &&
         `If you're open to switching, look at ${runLabel(pick)} with ${planLabel(pick.plan)}.`,
@@ -73,8 +78,8 @@ function Reason({ current, recommendation }: VerdictProps) {
   if (recommendation.kind === "stay") {
     return (
       <p>
-        Nothing we can compare for the same price or less is at least as good and gives you more
-        usage. Your coding accuracy is {formatAccuracy(current.run.codingAccuracy)}.
+        Nothing we can compare for the same price or less is at least as good and gives you at
+        least {MIN_USAGE_GAIN_PERCENT}% more usage. Your coding accuracy is {formatAccuracy(current.run.codingAccuracy)}.
       </p>
     );
   }
@@ -83,7 +88,7 @@ function Reason({ current, recommendation }: VerdictProps) {
     <>
       <p>
         We can&apos;t tell if another plan would give you more usage, because we found no reliable
-        estimate for yours.
+        estimate for your setup.
       </p>
       {recommendation.pick && (
         <p>
@@ -96,7 +101,11 @@ function Reason({ current, recommendation }: VerdictProps) {
 }
 
 function Verdict({ current, recommendation }: VerdictProps) {
-  const notCompared = plansWithoutEstimate(CATALOG, current);
+  const { pick } = recommendation;
+  const notCompared = plansNotCompared(CATALOG, current);
+  const warnings = new Set(
+    [current.plan, pick?.plan].flatMap((plan) => plan?.usage?.warning ?? []),
+  );
   const { headline, action } = getAnswer(current, recommendation);
 
   return (
@@ -108,11 +117,16 @@ function Verdict({ current, recommendation }: VerdictProps) {
       <div className="mt-5 grid max-w-2xl gap-2 text-xl text-pretty">
         <Reason current={current} recommendation={recommendation} />
       </div>
+      {[...warnings].map((warning) => (
+        <p key={warning} className="mt-4 max-w-2xl text-pretty text-muted-foreground">
+          <strong className="text-foreground">Rough estimate:</strong> {warning}
+        </p>
+      ))}
       {notCompared.length > 0 && (
         <p className="mt-4 max-w-2xl text-pretty text-muted-foreground">
           <strong className="text-foreground">Not compared:</strong>{" "}
-          {notCompared.map(planLabel).join(", ")}. We found no reliable usage estimates, so they
-          could be better or worse.
+          {notCompared.map(planLabel).join(", ")}. We found no reliable usage estimate.{" "}
+          {couldBeBetter(notCompared)}
         </p>
       )}
     </div>
@@ -128,6 +142,7 @@ export function Explorer() {
   const model = availableModels.includes(preferredModel) ? preferredModel : availableModels[0];
   const current = { plan, model, run: closestRun(model, preferredEffort) };
   const recommendation = recommend(CATALOG, current);
+  const hasOtherOptions = comparedSetups(CATALOG, current, recommendation.pick).length > 1;
 
   return (
     <>
@@ -146,13 +161,20 @@ export function Explorer() {
           What ${plan.price} a month or less gives you
         </h2>
         <p className="mt-2 mb-8 max-w-2xl text-muted-foreground">
-          The other options match or beat {runLabel(current)} on overall score and coding accuracy.
-          Usage is the estimated number of tasks a month if you use your whole limit on one model.
+          {hasOtherOptions
+            ? `The other options match or beat ${runLabel(current)} on overall score and coding accuracy.`
+            : `No option we can compare matches or beats ${runLabel(current)} on overall score and coding accuracy.`}{" "}
+          Tasks/mo is the estimated number of tasks a month if you use your whole limit on one
+          model.
         </p>
-        <PlanComparison current={current} pick={recommendation.pick} />
+        <PlanComparison
+          current={current}
+          pick={recommendation.pick}
+          pickLabel={recommendation.kind === "unknown" ? "Option to consider" : "Best pick"}
+        />
         <p className="mt-8 max-w-2xl text-sm text-muted-foreground">
           Accuracy is the FrontierCode 2.0 score, which checks if code changes are good enough to
-          merge. Faster means less time per benchmark task. Usage is a third-party estimate, not a
+          merge. It isn&apos;t the share of changes ready to merge. Faster means less time per benchmark task. Usage is a third-party estimate, not a
           promise from the provider. Accuracy and speed:{" "}
           <a href={SNAPSHOT.url} className="text-foreground underline underline-offset-4">
             Artificial Analysis

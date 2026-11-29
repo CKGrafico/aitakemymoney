@@ -4,9 +4,10 @@ import { Bar } from "@/components/bar";
 import { PageShell } from "@/components/page-shell";
 import { SourceLink } from "@/components/source-link";
 import { CATALOG } from "@/lib/catalog";
-import { formatAccuracy, formatTasks, planLabel, runLabel } from "@/lib/format";
+import { couldBeBetter, formatAccuracy, formatTasks, planLabel, runLabel } from "@/lib/format";
 import { SNAPSHOT } from "@/lib/models";
 import {
+  STABLE_CUTOFFS,
   STRONG_CODING_PERCENT,
   budgetPicks,
   fastestStrong,
@@ -36,7 +37,7 @@ function BudgetResult({ budget, pick, closeRival, notCompared }: BudgetPick) {
       <p className="mt-1 mb-4 text-lg">Use {runLabel(pick)}.</p>
       <div className="grid gap-1.5">
         <Bar
-          label="Usage"
+          label="Tasks/mo"
           value={`~${formatTasks(tasks)}`}
           fraction={tasks / MOST_TASKS}
           color={PICK_COLOR}
@@ -51,6 +52,11 @@ function BudgetResult({ budget, pick, closeRival, notCompared }: BudgetPick) {
         />
       </div>
       <div className="mt-4 grid max-w-2xl gap-2 text-sm text-pretty">
+        {pick.plan.usage!.warning && (
+          <p>
+            <strong>Rough estimate:</strong> {pick.plan.usage!.warning}
+          </p>
+        )}
         {closeRival && (
           <p>
             <strong>Close call:</strong> with other usage estimates, {planLabel(closeRival.plan)}{" "}
@@ -60,7 +66,7 @@ function BudgetResult({ budget, pick, closeRival, notCompared }: BudgetPick) {
         {notCompared.length > 0 && (
           <p className="text-muted-foreground">
             <strong className="text-foreground">Usage limit unknown:</strong>{" "}
-            {notCompared.map(planLabel).join(", ")}. They could be better or worse.
+            {notCompared.map(planLabel).join(", ")}. {couldBeBetter(notCompared)}
           </p>
         )}
         <p className="text-muted-foreground">
@@ -103,11 +109,15 @@ export default function TopPage() {
           For each budget, we pick the model that&apos;s strong at coding and gives you the most
           estimated usage.
         </p>
+        <p className="mt-4 max-w-2xl text-pretty text-muted-foreground">
+          Check my plan looks for options at least as good as your setup. This page uses one
+          coding cutoff for everyone and ignores overall score, so the answers can differ.
+        </p>
       </section>
 
       <section aria-labelledby="budget-title">
         <h2 id="budget-title" className="mb-8 text-2xl font-bold tracking-tight">
-          Best for your budget
+          Best we can compare for your budget
         </h2>
         <ol className="grid gap-12">
           {PICKS.map((pick) => (
@@ -127,7 +137,7 @@ export default function TopPage() {
             setup={accurate}
           />
           <Award
-            title="Fastest strong model"
+            title="Fastest model that's strong at coding"
             result={`${fastest.run.minutesPerTask} minutes per task`}
             setup={fastest}
           />
@@ -136,10 +146,14 @@ export default function TopPage() {
 
       <p className="max-w-2xl text-sm text-pretty text-muted-foreground">
         Strong at coding means at least {STRONG_CODING_PERCENT}% of the top accuracy, or{" "}
-        {formatAccuracy(strongAccuracy(CATALOG))}. That cutoff is our choice. Accuracy is the
-        FrontierCode 2.0 score, which checks if code changes are good enough to merge. Usage is a
+        {formatAccuracy(strongAccuracy(CATALOG))}. That cutoff is our choice. With this
+        data, any whole-number cutoff from {STABLE_CUTOFFS.from}% to {STABLE_CUTOFFS.to}% gives the
+        same budget picks. Accuracy is the FrontierCode 2.0 score, which checks if code changes are
+        good enough to merge. It isn&apos;t the share of changes ready to merge. Usage is a
         rough third-party estimate of tasks a month if you use your whole limit on one model, not a
-        promise from the provider. Speed covers the whole benchmark, not just coding. Accuracy and
+        promise from the provider. Grok 4.7 doesn&apos;t reach the coding cutoff, so its plans
+        aren&apos;t listed. Fable&apos;s usage is unknown, so it can&apos;t be a budget
+        pick. Speed covers the whole benchmark, not just coding. Accuracy and
         speed: <SourceLink href={SNAPSHOT.url}>Artificial Analysis</SourceLink>, {SNAPSHOT.date}. See
         &quot;See how we choose and our sources&quot; under Check my plan for how usage is estimated.
       </p>
