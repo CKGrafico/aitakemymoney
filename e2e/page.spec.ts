@@ -1,0 +1,234 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { CATALOG } from "../lib/catalog";
+import { describeAccuracy, describeSwitch, planLabel, runLabel } from "../lib/format";
+import { MODELS } from "../lib/models";
+import { PLANS } from "../lib/plans";
+import { budgetPicks } from "../lib/top";
+import {
+  comparedSetups,
+  modelsInPlan,
+  monthlyTasks,
+  plansWithoutEstimate,
+  recommend,
+  type Setup,
+} from "../lib/value";
+
+const MIN_BAR_WIDTH = 2;
+
+const select = (page: Page, label: string) => page.getByRole("combobox", { name: label });
+
+const selectedValue = (page: Page, label: string) =>
+  select(page, label).locator('[data-slot="select-value"]');
+
+const choose = async (page: Page, label: string, option: string) => {
+  if ((await selectedValue(page, label).textContent()) === option) return;
+  await select(page, label).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  await expect(selectedValue(page, label)).toHaveText(option);
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+};
+
+const forEachSetup = async (page: Page, check: (setup: Setup, name: string) => Promise<void>) => {
+  for (const plan of PLANS) {
+    await choose(page, "I pay for", planLabel(plan));
+    for (const model of modelsInPlan(MODELS, plan)) {
+      await choose(page, "and use", model.name);
+      for (const run of model.runs) {
+        const toggle = page.getByRole("button", { name: run.effort, exact: true });
+        if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+        const setup = { plan, model, run };
+        await expect(page.getByText(`match or beat ${runLabel(setup)} on`)).toBeVisible();
+        await check(setup, `${planLabel(plan)}, ${runLabel(setup)}`);
+      }
+    }
+  }
+};
+
+const expectedAnswer = (setup: Setup) => {
+  const result = recommend(CATALOG, setup);
+  if (result.kind === "unknown") return `Usage limit unknown for ${planLabel(setup.plan)}.`;
+  const keepsPlan = result.pick.plan === setup.plan;
+  return `${keepsPlan ? "Keep" : "Switch to"} ${planLabel(result.pick.plan)}.`;
+};
+
+test("every setup shows the right answer, reason and comparison without errors", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+
+  await forEachSetup(page, async (setup, name) => {
+    const result = recommend(CATALOG, setup);
+    await expect(page.getByRole("heading", { level: 1 }), name).toHaveText(expectedAnswer(setup));
+
+    if (result.kind === "switch") {
+      const visible = [
+        `Use ${runLabel(result.pick)}.`,
+        describeSwitch(setup, result),
+        describeAccuracy(setup.run, result.pick.run),
+      ];
+      for (const text of visible) {
+        await expect(page.getByText(text, { exact: true }), name).toBeVisible();
+      }
+    }
+
+    const isUncertain = result.kind === "switch" && result.isUncertain;
+    await expect(page.getByText("This one is uncertain."), name).toHaveCount(isUncertain ? 1 : 0);
+    const notCompared = plansWithoutEstimate(CATALOG, setup);
+    await expect(page.getByText("Not compared:"), name).toHaveCount(notCompared.length ? 1 : 0);
+    const rows = comparedSetups(CATALOG, setup, result.pick);
+    await expect(page.locator('[data-slot="compared-model"]'), name).toHaveCount(rows.length);
+    await expect(page.locator('[data-slot="usage-bar"]'), name).toHaveCount(
+      rows.filter((row) => monthlyTasks(row) !== undefined).length,
+    );
+  });
+  expect(errors).toEqual([]);
+});
+
+for (const width of [375, 768, 1280]) {
+  test(`every setup has accurate bars and no overflow at ${width}px`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+
+    await forEachSetup(page, async (setup, name) => {
+      const rows = comparedSetups(CATALOG, setup, recommend(CATALOG, setup).pick);
+      const measured = await page.locator('[data-slot="compared-model"]').evaluateAll((items) =>
+        items.map((item) => {
+          const measure = (slot: string) => {
+            const bar = item.querySelector(`[data-slot="${slot}"]`);
+            if (!bar) return undefined;
+            const [, track] = getComputedStyle(bar.parentElement!).gridTemplateColumns.split(" ");
+            return { width: bar.getBoundingClientRect().width, track: parseFloat(track) };
+          };
+          return { usage: measure("usage-bar"), accuracy: measure("accuracy-bar")! };
+        }),
+      );
+
+      const mostTasks = Math.max(...rows.map((row) => monthlyTasks(row) ?? 0));
+      rows.forEach((row, index) => {
+        const { usage, accuracy } = measured[index];
+        const expectBar = (bar: { width: number; track: number }, fraction: number) =>
+          expect
+            .soft(Math.abs(bar.width - Math.max(bar.track * fraction, MIN_BAR_WIDTH)), name)
+            .toBeLessThanOrEqual(1);
+        expectBar(accuracy, row.run.codingAccuracy / 100);
+        if (usage) expectBar(usage, monthlyTasks(row)! / mostTasks);
+      });
+
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth,
+      );
+      expect.soft(overflow, name).toBeLessThanOrEqual(0);
+    });
+  });
+}
+
+test("starts with Claude Ultra and Opus 5.5 at medium", async ({ page }) => {
+  await page.goto("/");
+  await expect(selectedValue(page, "I pay for")).toHaveText("Claude Ultra ($200)");
+  await expect(selectedValue(page, "and use")).toHaveText("Claude Opus 5.5");
+  await expect(page.getByRole("button", { name: "medium", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+test("the plan controls which models are available, and earlier choices come back", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await choose(page, "and use", "Claude Fable 5.2");
+  await choose(page, "I pay for", "Claude Pro ($20)");
+  await expect(selectedValue(page, "and use")).toHaveText("Claude Opus 5.5");
+  await select(page, "and use").click();
+  await expect(page.getByRole("option", { name: "Claude Haiku 5.5" })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Claude Fable 5.2" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+
+  await choose(page, "I pay for", "Grok Ultra ($200)");
+  await expect(selectedValue(page, "and use")).toHaveText("Grok 4.7");
+  await choose(page, "I pay for", "Claude Ultra ($200)");
+  await expect(selectedValue(page, "and use")).toHaveText("Claude Fable 5.2");
+});
+
+test("the plan can be changed with only the keyboard", async ({ page }) => {
+  await page.goto("/");
+  await select(page, "I pay for").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await expect(selectedValue(page, "I pay for")).toHaveText("Grok Ultra ($200)");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Usage limit unknown for Grok Ultra ($200).",
+  );
+  await expect(page.getByText("It's 85% faster. Coding accuracy goes from")).toBeVisible();
+  await expect(page.getByText("if another plan would give you more usage")).toBeVisible();
+});
+
+for (const width of [375, 1280]) {
+  test(`top picks show the right plans, warnings and bars at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/");
+    await page.getByRole("link", { name: "Top picks" }).click();
+    await expect(page).toHaveURL("/top");
+    await expect(page).toHaveTitle("Top AI plans and models for coding");
+    await expect(page.getByRole("link", { name: "Top picks" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    const picks = page.locator('[data-slot="budget-pick"]');
+    await expect(picks).toHaveCount(3);
+    const expected = [
+      ["Up to $20 a month", "ChatGPT Plus ($20)", "Use GPT-6.2 Sol at medium."],
+      ["Up to $100 a month", "Claude Max ($100)", "Use Claude Opus 5.5 at xhigh."],
+      ["Up to $200 a month", "ChatGPT Pro ($200)", "Use GPT-6.2 Sol at medium."],
+    ];
+    for (const [index, texts] of expected.entries()) {
+      for (const text of texts) await expect(picks.nth(index)).toContainText(text);
+    }
+    await expect(page.getByText("Close call:")).toHaveCount(1);
+    await expect(picks.nth(1)).toContainText("ChatGPT Plus ($20) with GPT-6.2 Sol at medium");
+    await expect(picks.nth(1)).toContainText("ChatGPT Pro ($100), Grok Super ($100)");
+
+    const awards = page.locator('[data-slot="award"]');
+    await expect(awards.nth(0)).toContainText("Claude Fable 5.2 at high");
+    await expect(awards.nth(0)).toContainText("49.13% coding accuracy");
+    await expect(awards.nth(1)).toContainText("GPT-6.2 Sol at medium");
+
+    const usageWidths = await picks
+      .locator('[data-slot="usage-bar"]')
+      .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));
+    const tasks = budgetPicks(CATALOG).map(({ pick }) => monthlyTasks(pick)!);
+    usageWidths.forEach((barWidth, index) => {
+      const proportional = (usageWidths[2] * tasks[index]) / tasks[2];
+      expect(Math.abs(barWidth - Math.max(proportional, MIN_BAR_WIDTH))).toBeLessThanOrEqual(1);
+    });
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.getByRole("link", { name: "Check my plan" }).click();
+    await expect(page).toHaveURL("/");
+  });
+}
+
+test("the full table can be focused and scrolled by keyboard on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+  await page.getByText("See every number").click();
+  const region = page.getByRole("region", { name: "Every model run" });
+  await region.focus();
+  await expect(region).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => region.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+});

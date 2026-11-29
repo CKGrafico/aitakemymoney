@@ -1,0 +1,197 @@
+import type { Lab } from "./models.ts";
+
+type Source = { label: string; url: string };
+
+export type UsageEstimate = { monthlyApiValue: number; source: Source };
+
+export type Usage = { main: UsageEstimate; low: UsageEstimate; high: UsageEstimate };
+
+export type Plan = {
+  id: string;
+  lab: Lab;
+  name: string;
+  price: number;
+  allowance: string;
+  shortWindow: string;
+  weeklyLimit: string;
+  sources: Source[];
+  usage?: Usage;
+  excludedModels?: string[];
+};
+
+const CLAUDE = { label: "Claude pricing", url: "https://claude.com/pricing" };
+const CODEX = { label: "Codex pricing", url: "https://developers.openai.com/codex/pricing" };
+const CHATGPT_PRO = {
+  label: "Pro plan comparison",
+  url: "https://help.openai.com/en/articles/9793128-about-chatgpt-pro-plans",
+};
+const GOOGLE_ALLOWANCES = {
+  label: "Prices and allowances (May 19, 2026)",
+  url: "https://antigravity.google/blog/changes-to-antigravity-plans",
+};
+const GOOGLE_WINDOWS = {
+  label: "Limit windows",
+  url: "https://antigravity.google/docs/plans",
+};
+const LIMITDEX = {
+  label: "LimitDex (third party)",
+  url: "https://limitdex.com/ai-coding-plans-100-vs-200-dollars",
+};
+const WOKEY = {
+  label: "Wokey, November 16 to 23, 2026",
+  url: "https://wokey.ai/coding-plan-comparison",
+};
+const SEMIANALYSIS = {
+  label: "SemiAnalysis, October 5, 2026, as reported by Wokey",
+  url: "https://wokey.ai/coding-plan-comparison",
+};
+const benchLeader = (dataDate: string) => ({
+  label: `BenchLeader, data from ${dataDate}`,
+  url: "https://www.benchleader.com/coding-plans",
+});
+
+const estimate = (monthlyApiValue: number, source: Source): UsageEstimate => ({
+  monthlyApiValue,
+  source,
+});
+
+const usage = (
+  main: UsageEstimate,
+  { low = main, high = main }: { low?: UsageEstimate; high?: UsageEstimate } = {},
+): Usage => ({ main, low, high });
+
+export const PLANS: Plan[] = [
+  {
+    id: "claude-pro",
+    lab: "Anthropic",
+    name: "Claude Pro",
+    price: 20,
+    allowance: "Base plan. Fable costs extra",
+    shortWindow: "Every 5 hours",
+    weeklyLimit: "Yes",
+    sources: [CLAUDE],
+    usage: usage(estimate(707, WOKEY), {
+      high: estimate(1200, benchLeader("November 7, 2026")),
+    }),
+    excludedModels: ["claude-fable-5-2"],
+  },
+  {
+    id: "claude-max",
+    lab: "Anthropic",
+    name: "Claude Max",
+    price: 100,
+    allowance: "5x Claude Pro, plus $100 in API credits a month",
+    shortWindow: "Every 5 hours",
+    weeklyLimit: "Yes, Fable can use up to half",
+    sources: [CLAUDE],
+    usage: usage(estimate(3657, WOKEY), {
+      high: estimate(7224, benchLeader("October 3, 2026")),
+    }),
+  },
+  {
+    id: "claude-ultra",
+    lab: "Anthropic",
+    name: "Claude Ultra",
+    price: 200,
+    allowance: "10x Claude Pro weekly, plus $200 in API credits a month",
+    shortWindow: "None if verified",
+    weeklyLimit: "Yes, Fable can use up to half",
+    sources: [CLAUDE],
+    usage: usage(estimate(6801, WOKEY), {
+      high: estimate(12426, benchLeader("September 27, 2026")),
+    }),
+  },
+  {
+    id: "chatgpt-plus",
+    lab: "OpenAI",
+    name: "ChatGPT Plus",
+    price: 20,
+    allowance: "About 17 to 180 GPT-6.2 Sol messages every 5 hours",
+    shortWindow: "Every 5 hours",
+    weeklyLimit: "May apply",
+    sources: [CODEX],
+    usage: usage(estimate(191, WOKEY), {
+      low: estimate(162, SEMIANALYSIS),
+      high: estimate(323, benchLeader("September 24, 2026")),
+    }),
+  },
+  {
+    id: "chatgpt-pro-100",
+    lab: "OpenAI",
+    name: "ChatGPT Pro",
+    price: 100,
+    allowance: "Amount not published",
+    shortWindow: "None for now",
+    weeklyLimit: "Yes, size not published",
+    sources: [CODEX, CHATGPT_PRO],
+  },
+  {
+    id: "chatgpt-pro-200",
+    lab: "OpenAI",
+    name: "ChatGPT Pro",
+    price: 200,
+    allowance: "More than Pro $100, amount not published",
+    shortWindow: "None for now",
+    weeklyLimit: "Yes, size not published",
+    sources: [CODEX, CHATGPT_PRO],
+    usage: usage(estimate(4745, WOKEY), {
+      low: estimate(2897, SEMIANALYSIS),
+      high: estimate(5604, benchLeader("September 21, 2026, former plan")),
+    }),
+  },
+  {
+    id: "google-ai-pro",
+    lab: "Google",
+    name: "Google AI Pro",
+    price: 20,
+    allowance: "Base plan, for Gemini models in Antigravity",
+    shortWindow: "Every 5 hours",
+    weeklyLimit: "Yes",
+    sources: [GOOGLE_ALLOWANCES, GOOGLE_WINDOWS],
+    usage: usage(estimate(204, benchLeader("November 20, 2026"))),
+  },
+  {
+    id: "google-ai-ultra-100",
+    lab: "Google",
+    name: "Google AI Ultra",
+    price: 100,
+    allowance: "5x Google AI Pro, for Gemini models in Antigravity",
+    shortWindow: "Every 5 hours",
+    weeklyLimit: "Yes",
+    sources: [GOOGLE_ALLOWANCES, GOOGLE_WINDOWS],
+    usage: usage(estimate(1272, benchLeader("November 25, 2026"))),
+  },
+  {
+    id: "google-ai-ultra-200",
+    lab: "Google",
+    name: "Google AI Ultra",
+    price: 200,
+    allowance: "20x Google AI Pro, for Gemini models in Antigravity",
+    shortWindow: "Every 5 hours",
+    weeklyLimit: "Yes",
+    sources: [GOOGLE_ALLOWANCES, GOOGLE_WINDOWS],
+    usage: usage(estimate(4183, benchLeader("November 25, 2026"))),
+  },
+  {
+    id: "grok-super",
+    lab: "xAI",
+    name: "Grok Super",
+    price: 100,
+    allowance: "15x Grok Plus",
+    shortWindow: "Not verified",
+    weeklyLimit: "Not verified",
+    sources: [LIMITDEX],
+  },
+  {
+    id: "grok-ultra",
+    lab: "xAI",
+    name: "Grok Ultra",
+    price: 200,
+    allowance: "50x Grok Plus",
+    shortWindow: "Not verified",
+    weeklyLimit: "Not verified",
+    sources: [LIMITDEX],
+  },
+];
+
+export const MODEL_LIMIT_SHARE: Record<string, number> = { "claude-fable-5-2": 0.5 };

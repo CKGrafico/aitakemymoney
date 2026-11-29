@@ -1,0 +1,165 @@
+"use client";
+
+import { useState } from "react";
+
+import { PlanComparison } from "@/components/plan-comparison";
+import { SetupForm } from "@/components/setup-form";
+import { CATALOG } from "@/lib/catalog";
+import {
+  describeAccuracy,
+  describeSpeed,
+  describeSwitch,
+  formatAccuracy,
+  planLabel,
+  runLabel,
+} from "@/lib/format";
+import { MODELS, SNAPSHOT, type Effort } from "@/lib/models";
+import { PLANS } from "@/lib/plans";
+import {
+  closestRun,
+  modelsInPlan,
+  plansWithoutEstimate,
+  recommend,
+  type Recommendation,
+  type Setup,
+} from "@/lib/value";
+
+const DEFAULT_PLAN = PLANS.find(({ id }) => id === "claude-ultra")!;
+const DEFAULT_MODEL = MODELS.find(({ id }) => id === "claude-opus-5-5")!;
+const DEFAULT_EFFORT: Effort = "medium";
+
+type VerdictProps = { current: Setup; recommendation: Recommendation };
+
+const getAnswer = (current: Setup, { kind, pick }: Recommendation) => {
+  if (kind === "unknown") {
+    return {
+      headline: `Usage limit unknown for ${planLabel(current.plan)}.`,
+      action:
+        pick &&
+        `If you're open to switching, look at ${runLabel(pick)} with ${planLabel(pick.plan)}.`,
+    };
+  }
+  if (kind === "stay") {
+    return {
+      headline: `Keep ${planLabel(current.plan)}.`,
+      action: `Keep using ${runLabel(current)}.`,
+    };
+  }
+  return {
+    headline:
+      pick.plan === current.plan
+        ? `Keep ${planLabel(current.plan)}.`
+        : `Switch to ${planLabel(pick.plan)}.`,
+    action: `Use ${runLabel(pick)}.`,
+  };
+};
+
+function Reason({ current, recommendation }: VerdictProps) {
+  if (recommendation.kind === "switch") {
+    return (
+      <>
+        <p>{describeSwitch(current, recommendation)}</p>
+        <p>{describeAccuracy(current.run, recommendation.pick.run)}</p>
+        {recommendation.isUncertain && (
+          <p className="text-base">
+            <strong>This one is uncertain.</strong> With other usage estimates, you could get the
+            same usage or less.
+          </p>
+        )}
+      </>
+    );
+  }
+
+  if (recommendation.kind === "stay") {
+    return (
+      <p>
+        Nothing we can compare for the same price or less is at least as good and gives you more
+        usage. Your coding accuracy is {formatAccuracy(current.run.codingAccuracy)}.
+      </p>
+    );
+  }
+
+  return (
+    <>
+      <p>
+        We can&apos;t tell if another plan would give you more usage, because we found no reliable
+        estimate for yours.
+      </p>
+      {recommendation.pick && (
+        <p>
+          {describeSpeed(current.run, recommendation.pick.run)}.{" "}
+          {describeAccuracy(current.run, recommendation.pick.run)}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Verdict({ current, recommendation }: VerdictProps) {
+  const notCompared = plansWithoutEstimate(CATALOG, current);
+  const { headline, action } = getAnswer(current, recommendation);
+
+  return (
+    <div aria-live="polite">
+      <h1 className="text-4xl leading-[1.05] font-bold tracking-tight text-balance sm:text-6xl">
+        {headline}
+      </h1>
+      {action && <p className="mt-4 text-2xl font-semibold text-balance">{action}</p>}
+      <div className="mt-5 grid max-w-2xl gap-2 text-xl text-pretty">
+        <Reason current={current} recommendation={recommendation} />
+      </div>
+      {notCompared.length > 0 && (
+        <p className="mt-4 max-w-2xl text-pretty text-muted-foreground">
+          <strong className="text-foreground">Not compared:</strong>{" "}
+          {notCompared.map(planLabel).join(", ")}. We found no reliable usage estimates, so they
+          could be better or worse.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function Explorer() {
+  const [plan, setPlan] = useState(DEFAULT_PLAN);
+  const [preferredModel, setPreferredModel] = useState(DEFAULT_MODEL);
+  const [preferredEffort, setPreferredEffort] = useState(DEFAULT_EFFORT);
+
+  const availableModels = modelsInPlan(MODELS, plan);
+  const model = availableModels.includes(preferredModel) ? preferredModel : availableModels[0];
+  const current = { plan, model, run: closestRun(model, preferredEffort) };
+  const recommendation = recommend(CATALOG, current);
+
+  return (
+    <>
+      <section>
+        <SetupForm
+          current={current}
+          onPlanChange={setPlan}
+          onModelChange={setPreferredModel}
+          onEffortChange={setPreferredEffort}
+        />
+        <Verdict current={current} recommendation={recommendation} />
+      </section>
+
+      <section aria-labelledby="plans-title">
+        <h2 id="plans-title" className="text-2xl font-bold tracking-tight">
+          What ${plan.price} a month or less gives you
+        </h2>
+        <p className="mt-2 mb-8 max-w-2xl text-muted-foreground">
+          The other options match or beat {runLabel(current)} on overall score and coding accuracy.
+          Usage is the estimated number of tasks a month if you use your whole limit on one model.
+        </p>
+        <PlanComparison current={current} pick={recommendation.pick} />
+        <p className="mt-8 max-w-2xl text-sm text-muted-foreground">
+          Accuracy is the FrontierCode 2.0 score, which checks if code changes are good enough to
+          merge. Faster means less time per benchmark task. Usage is a third-party estimate, not a
+          promise from the provider. Accuracy and speed:{" "}
+          <a href={SNAPSHOT.url} className="text-foreground underline underline-offset-4">
+            Artificial Analysis
+          </a>
+          , {SNAPSHOT.date}. See below for usage sources.
+        </p>
+      </section>
+    </>
+  );
+}
