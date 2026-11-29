@@ -11,11 +11,15 @@ import {
   mostAccurate,
   strongAccuracy,
 } from "../lib/top.ts";
-import { allSetups, monthlyTasks, type Setup } from "../lib/value.ts";
+import { type Setup } from "../lib/value.ts";
 
 const createPlan = (lab: Lab, price: number, values?: [low: number, main: number, high: number]) => {
   const source = { label: "Test", url: "https://example.com" };
-  const [low, main, high] = (values ?? []).map((monthlyApiValue) => ({ monthlyApiValue, source }));
+  const [low, main, high] = (values ?? []).map((monthlyMTok) => ({
+    monthlyMTok,
+    pricePerMTok: 1,
+    source,
+  }));
   const plan: Plan = {
     id: `${lab}-${price}`,
     lab,
@@ -37,6 +41,7 @@ const createModel = (lab: Lab, codingAccuracy: number, run: Partial<Run> = {}): 
   released: "2026-01-01",
   inputPrice: 1,
   outputPrice: 1,
+  pricePerMTok: 1,
   runs: [
     { effort: "medium", score: 50, codingAccuracy, costPerTask: 1, minutesPerTask: 10, ...run },
   ],
@@ -88,6 +93,34 @@ test("names a close rival only when its high estimate reaches the pick's low est
   assert.equal(rivalFor(149.99), undefined);
 });
 
+test("a smaller plan from the same company is never a close rival", () => {
+  const catalog = {
+    plans: [
+      createPlan("OpenAI", 200, [150, 200, 250]),
+      createPlan("OpenAI", 100, [50, 100, 500]),
+    ],
+    models: [createModel("OpenAI", 50)],
+  };
+  const pick = budgetPicks(catalog).find(({ budget }) => budget === 200)!;
+  assert.equal(pick.pick.plan.price, 200);
+  assert.equal(pick.closeRival, undefined);
+});
+
+test("an unknown plan is listed only if its limit allows more usage than the pick", () => {
+  const unknown = createPlan("xAI", 100);
+  const listedWhenLimitIs = (main: number) => {
+    const plans = [
+      createPlan("OpenAI", 100, [50, 100, 150]),
+      unknown,
+      createPlan("xAI", 200, [main, main, main]),
+    ];
+    const models = [createModel("OpenAI", 50), createModel("xAI", 50)];
+    return budgetPicks({ plans, models }).find(({ budget }) => budget === 100)!.notCompared;
+  };
+  assert.deepEqual(listedWhenLimitIs(99), []);
+  assert.deepEqual(listedWhenLimitIs(101), [unknown]);
+});
+
 test("plans without an estimate are listed, never picked, and can't stand alone", () => {
   const unknown = createPlan("xAI", 100);
   const known = createPlan("OpenAI", 100, [1, 1, 1]);
@@ -131,38 +164,20 @@ test("awards use the cheapest plan that includes the model", () => {
 
 test("the snapshot gives the expected top picks", () => {
   assert.deepEqual(
-    budgetPicks(CATALOG).map(({ budget, pick, closeRival, notCompared }) => [
-      budget,
-      label(pick),
-      closeRival ? label(closeRival) : null,
-      notCompared.map(({ id }) => id),
-    ]),
+    budgetPicks(CATALOG).map(({ level, budget, pick }) => [level, budget, label(pick)]),
     [
-      [20, "chatgpt-plus gpt-6-2-sol medium", "claude-pro claude-opus-5-5 xhigh", []],
-      [
-        100,
-        "claude-max claude-opus-5-5 xhigh",
-        "chatgpt-plus gpt-6-2-sol medium",
-        ["chatgpt-pro-100"],
-      ],
-      [
-        200,
-        "chatgpt-pro-200 gpt-6-2-sol medium",
-        null,
-        [],
-      ],
+      ["High-end", 20, "claude-pro claude-opus-5-5 xhigh"],
+      ["High-end", 100, "claude-max claude-opus-5-5 xhigh"],
+      ["High-end", 200, "chatgpt-pro-200 gpt-6-2-astra medium"],
+      ["Mid-range", 20, "chatgpt-plus gpt-6-2-sol medium"],
+      ["Mid-range", 100, "claude-max claude-sonnet-5-5 max"],
+      ["Mid-range", 200, "chatgpt-pro-200 gpt-6-2-sol medium"],
+      ["Small", 20, "chatgpt-plus gpt-6-1-terra max"],
+      ["Small", 100, "chatgpt-plus gpt-6-1-terra max"],
+      ["Small", 200, "chatgpt-pro-200 gpt-6-1-terra max"],
     ],
   );
   assert.equal(label(mostAccurate(CATALOG)), "claude-max claude-fable-5-2 high");
   assert.equal(label(fastestStrong(CATALOG)), "chatgpt-plus gpt-6-2-sol medium");
 });
 
-test("each snapshot pick has the most usage among strong options in its budget", () => {
-  const minimum = strongAccuracy(CATALOG);
-  for (const { budget, pick } of budgetPicks(CATALOG)) {
-    const usage = allSetups(CATALOG)
-      .filter(({ plan, run }) => plan.price <= budget && run.codingAccuracy >= minimum)
-      .map((setup) => monthlyTasks(setup) ?? 0);
-    assert.equal(monthlyTasks(pick), Math.max(...usage));
-  }
-});

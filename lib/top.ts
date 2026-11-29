@@ -1,7 +1,10 @@
+import { LEVELS, modelLevel, type Level } from "./models.ts";
 import type { Plan } from "./plans.ts";
 import {
   allSetups,
+  givesLessUsage,
   monthlyTasks,
+  plansThatMustWin,
   unknownPlansThatCouldWin,
   type Catalog,
   type Setup,
@@ -28,37 +31,55 @@ const strongSetups = (catalog: Catalog, cutoffPercent?: number) => {
 const compareTasks = (a: Setup, b: Setup) => (monthlyTasks(b) ?? 0) - (monthlyTasks(a) ?? 0);
 
 export type BudgetPick = {
+  level: Level;
   budget: number;
   pick: Setup;
   closeRival: Setup | undefined;
   notCompared: Plan[];
+  mustWin: Plan[];
 };
 
 export const budgetPicks = (catalog: Catalog, cutoffPercent?: number): BudgetPick[] => {
   const minimum = strongAccuracy(catalog, cutoffPercent);
   const budgets = [...new Set(catalog.plans.map(({ price }) => price))].sort((a, b) => a - b);
 
-  return budgets.flatMap((budget) => {
+  const pickFor = (level: Level, budget: number): BudgetPick[] => {
     const [pick, ...others] = strongSetups(catalog, cutoffPercent)
-      .filter((setup) => monthlyTasks(setup) !== undefined && setup.plan.price <= budget)
+      .filter(
+        (setup) =>
+          modelLevel(setup.model) === level &&
+          monthlyTasks(setup) !== undefined &&
+          setup.plan.price <= budget,
+      )
       .sort(compareTasks);
     if (!pick) return [];
 
     const pickLow = monthlyTasks(pick, "low")!;
+    const options = {
+      maxPrice: budget,
+      tasksToBeat: monthlyTasks(pick)!,
+      qualifies: ({ model, run }: Pick<Setup, "model" | "run">) =>
+        modelLevel(model) === level && run.codingAccuracy >= minimum,
+    };
+    const notCompared = unknownPlansThatCouldWin(catalog, options);
     return [
       {
+        level,
         budget,
         pick,
         closeRival: others.find(
-          (other) => other.plan !== pick.plan && monthlyTasks(other, "high")! >= pickLow,
+          (other) =>
+            other.plan !== pick.plan &&
+            !givesLessUsage(other.plan, pick.plan) &&
+            monthlyTasks(other, "high")! >= pickLow,
         ),
-        notCompared: unknownPlansThatCouldWin(catalog, {
-          maxPrice: budget,
-          qualifies: ({ codingAccuracy }) => codingAccuracy >= minimum,
-        }),
+        notCompared,
+        mustWin: plansThatMustWin(catalog, notCompared, options),
       },
     ];
-  });
+  };
+
+  return LEVELS.flatMap(({ name }) => budgets.flatMap((budget) => pickFor(name, budget)));
 };
 
 const firstBy = (setups: Setup[], compare: (a: Setup, b: Setup) => number) =>
