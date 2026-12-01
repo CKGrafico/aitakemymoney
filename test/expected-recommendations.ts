@@ -151,4 +151,11 @@ export const EXPECTED_RECOMMENDATIONS = {
     "opencode-go deepseek-v4-1-flash-1017 max",
   ],
   "opencode-go glm-5-3 max": ["switch", "opencode-go deepseek-v4-1-flash-1017 max"],
+  "opencode-go-plus kimi-k3-1-pro max": ["switch", "chatgpt-plus gpt-6-2-sol medium"],
+  "opencode-go-plus qwen4-max xhigh": ["switch", "chatgpt-plus gpt-6-2-sol medium"],
+  "opencode-go-plus deepseek-v4-1-flash-1017 max": [
+    "switch",
+    "claude-pro claude-haiku-5-5 xhigh",
+  ],
+  "opencode-go-plus glm-5-3 max": ["switch", "claude-pro claude-haiku-5-5 xhigh"],
 };

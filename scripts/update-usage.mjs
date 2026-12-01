@@ -12,7 +12,6 @@ const PLAN_KEYS = new Set([
   "google_ai_pro_us",
   "google_ai_ultra_5x_us",
   "google_ai_ultra_20x_us",
-  "opencode_go",
 ]);
 
 const response = await fetch(POINTS_URL);
@@ -23,8 +22,8 @@ const rows = points
   .filter(
     ({ id, billing, data_date_kind }) =>
       billing === "subscription" &&
-      PLAN_KEYS.has(id.split("::")[0]) &&
-      (data_date_kind === "sample" || id.startsWith("opencode_go::")),
+      data_date_kind === "sample" &&
+      PLAN_KEYS.has(id.split("::")[0]),
   )
   .map(({ id, model, model_display, monthly_yi, confidence, data_date }) => ({
     id,

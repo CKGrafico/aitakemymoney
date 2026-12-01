@@ -1,5 +1,5 @@
 import type { Lab } from "./models.ts";
-import { usageFor, type Usage } from "./usage.ts";
+import { usageFor, usageFromLimit, type Usage } from "./usage.ts";
 
 type Source = { label: string; url: string };
 
@@ -18,11 +18,12 @@ export type Plan = {
   excludedModels?: string[];
 };
 
-const usageForModel = (planKey: string, datasetModel: string) => {
-  const usage = usageFor(planKey, datasetModel);
-  if (!usage) throw new Error(`No usage rows for ${planKey} ${datasetModel}`);
-  return usage;
-};
+const GO_MODELS = [
+  { id: "kimi-k3-1-pro", dataset: "kimi-k3.1-pro", go: 60, plus: 120 },
+  { id: "qwen4-max", dataset: "qwen4-max", go: 15, plus: 60 },
+  { id: "deepseek-v4-1-flash-1017", dataset: "deepseek-v4.1-flash", go: 100, plus: 200 },
+  { id: "glm-5-3", dataset: "glm-5.3", go: 200, plus: 400 },
+] as const;
 
 const CLAUDE = { label: "Claude pricing", url: "https://claude.com/pricing" };
 const CODEX = { label: "Codex pricing", url: "https://developers.openai.com/codex/pricing" };
@@ -46,6 +47,13 @@ const OPENCODE_GO = {
   label: "Go pricing and limits",
   url: "https://opencode.ai/docs/go/",
 };
+const goUsage = (tier: "go" | "plus") =>
+  Object.fromEntries(
+    GO_MODELS.map(({ id, dataset, ...limits }) => [
+      id,
+      usageFromLimit(dataset, limits[tier], OPENCODE_GO),
+    ]),
+  );
 export const PLANS: Plan[] = [
   {
     id: "claude-pro",
@@ -172,17 +180,24 @@ export const PLANS: Plan[] = [
     lab: "OpenCode",
     name: "OpenCode Go",
     price: 10,
-    allowance: "A separate monthly limit for each model",
+    allowance: "Curated, affordable models, tested for agentic coding",
     shortWindow: "Every 5 hours, 20% of the monthly limit",
     weeklyLimit: "Yes, 50% of the monthly limit",
     sources: [OPENCODE_GO],
-    models: ["kimi-k3-1-pro", "qwen4-max", "deepseek-v4-1-flash-1017", "glm-5-3"],
-    usageByModel: {
-      "kimi-k3-1-pro": usageForModel("opencode_go", "kimi-k3.1-pro"),
-      "qwen4-max": usageForModel("opencode_go", "qwen4-max"),
-      "deepseek-v4-1-flash-1017": usageForModel("opencode_go", "deepseek-v4.1-flash"),
-      "glm-5-3": usageForModel("opencode_go", "glm-5.3"),
-    },
+    models: GO_MODELS.map(({ id }) => id),
+    usageByModel: goUsage("go"),
+  },
+  {
+    id: "opencode-go-plus",
+    lab: "OpenCode",
+    name: "OpenCode Go Plus",
+    price: 40,
+    allowance: "Everything in Go, with higher limits for larger projects",
+    shortWindow: "Every 5 hours, 20% of the monthly limit",
+    weeklyLimit: "Yes, 50% of the monthly limit",
+    sources: [OPENCODE_GO],
+    models: GO_MODELS.map(({ id }) => id),
+    usageByModel: goUsage("plus"),
   },
 ];
 

@@ -92,7 +92,7 @@ test("the plan can be changed with only the keyboard", async ({ page }) => {
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Keep OpenCode Go ($10).",
+    "Switch to ChatGPT Plus ($20).",
   );
 });
 

@@ -83,15 +83,9 @@ const toEstimate = (row: UsageRow): UsageEstimate => ({
 const sharesPlanLimit = ({ model }: UsageRow) =>
   !MODELS_WITH_OTHER_LIMITS.some((prefix) => model.startsWith(prefix));
 
-export const usageFromRows = (
-  rows: UsageRow[],
-  planKey: string,
-  modelKey?: string,
-): Usage | undefined => {
-  const matchesId = (row: UsageRow) =>
-    modelKey ? row.id === `${planKey}::${modelKey}` : row.id.startsWith(`${planKey}::`);
+export const usageFromRows = (rows: UsageRow[], planKey: string): Usage | undefined => {
   const planRows = rows
-    .filter((row) => matchesId(row) && sharesPlanLimit(row))
+    .filter((row) => row.id.startsWith(`${planKey}::`) && sharesPlanLimit(row))
     .map((row) => ({ row, estimate: toEstimate(row) }));
   const [newest] = planRows
     .filter(({ row }) => TRUSTED_CONFIDENCE.includes(row.confidence))
@@ -106,5 +100,15 @@ export const usageFromRows = (
   return { main, low: range[0], high: range.at(-1)! };
 };
 
-export const usageFor = (planKey: string, modelKey?: string) =>
-  usageFromRows(USAGE_ROWS, planKey, modelKey);
+export const usageFor = (planKey: string) => usageFromRows(USAGE_ROWS, planKey);
+
+export const usageFromLimit = (
+  modelKey: string,
+  limit: number,
+  source: UsageEstimate["source"],
+): Usage => {
+  const pricePerMTok = AVERAGE_API_PRICES[modelKey];
+  if (pricePerMTok === undefined) throw new Error(`Add an average API price for ${modelKey}`);
+  const main = { monthlyMTok: limit / pricePerMTok, pricePerMTok, source };
+  return { main, low: main, high: main };
+};
