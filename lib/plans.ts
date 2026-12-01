@@ -13,7 +13,15 @@ export type Plan = {
   weeklyLimit: string;
   sources: Source[];
   usage?: Usage;
+  usageByModel?: Record<string, Usage>;
+  models?: string[];
   excludedModels?: string[];
+};
+
+const usageForModel = (planKey: string, datasetModel: string) => {
+  const usage = usageFor(planKey, datasetModel);
+  if (!usage) throw new Error(`No usage rows for ${planKey} ${datasetModel}`);
+  return usage;
 };
 
 const CLAUDE = { label: "Claude pricing", url: "https://claude.com/pricing" };
@@ -33,6 +41,10 @@ const GOOGLE_WINDOWS = {
 const LIMITDEX = {
   label: "LimitDex (third party)",
   url: "https://limitdex.com/ai-coding-plans-100-vs-200-dollars",
+};
+const OPENCODE_GO = {
+  label: "Go pricing and limits",
+  url: "https://opencode.ai/docs/go/",
 };
 export const PLANS: Plan[] = [
   {
@@ -154,6 +166,23 @@ export const PLANS: Plan[] = [
     shortWindow: "Not verified",
     weeklyLimit: "Not verified",
     sources: [LIMITDEX],
+  },
+  {
+    id: "opencode-go",
+    lab: "OpenCode",
+    name: "OpenCode Go",
+    price: 10,
+    allowance: "A separate monthly limit for each model",
+    shortWindow: "Every 5 hours, 20% of the monthly limit",
+    weeklyLimit: "Yes, 50% of the monthly limit",
+    sources: [OPENCODE_GO],
+    models: ["kimi-k3-1-pro", "qwen4-max", "deepseek-v4-1-flash-1017", "glm-5-3"],
+    usageByModel: {
+      "kimi-k3-1-pro": usageForModel("opencode_go", "kimi-k3.1-pro"),
+      "qwen4-max": usageForModel("opencode_go", "qwen4-max"),
+      "deepseek-v4-1-flash-1017": usageForModel("opencode_go", "deepseek-v4.1-flash"),
+      "glm-5-3": usageForModel("opencode_go", "glm-5.3"),
+    },
   },
 ];
 

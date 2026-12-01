@@ -198,6 +198,16 @@ test("only offers models included in the plan", () => {
   assert.deepEqual(modelIds("grok-ultra"), ["grok-4-7"]);
 });
 
+test("OpenCode Go gives each model its own monthly limit", () => {
+  const plan = PLANS.find(({ id }) => id === "opencode-go")!;
+  assert.equal(plan.usage, undefined);
+  assert.deepEqual(Object.keys(plan.usageByModel ?? {}), plan.models);
+  for (const model of modelsInPlan(MODELS, plan)) {
+    assert.ok(plan.usageByModel?.[model.id], model.id);
+    assert.ok(monthlyTasks({ plan, model, run: model.runs[0] })! > 0, model.id);
+  }
+});
+
 test("models with unknown usage are never picked", () => {
   assert.deepEqual([...MODELS_WITH_UNKNOWN_USAGE], ["claude-fable-5-2", "gemini-4-argon"]);
   for (const setup of allSetups(CATALOG)) {

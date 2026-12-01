@@ -144,4 +144,11 @@ export const EXPECTED_RECOMMENDATIONS = {
   "grok-ultra grok-4-7 low": ["unknown", "chatgpt-pro-200 gpt-6-2-sol low"],
   "grok-ultra grok-4-7 high": ["unknown", "chatgpt-pro-200 gpt-6-2-sol low"],
   "grok-ultra grok-4-7 xhigh": ["unknown", "chatgpt-pro-200 gpt-6-2-sol low"],
+  "opencode-go kimi-k3-1-pro max": ["stay", "opencode-go kimi-k3-1-pro max"],
+  "opencode-go qwen4-max xhigh": ["stay", "opencode-go qwen4-max xhigh"],
+  "opencode-go deepseek-v4-1-flash-1017 max": [
+    "stay",
+    "opencode-go deepseek-v4-1-flash-1017 max",
+  ],
+  "opencode-go glm-5-3 max": ["switch", "opencode-go deepseek-v4-1-flash-1017 max"],
 };

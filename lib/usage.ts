@@ -30,6 +30,10 @@ const AVERAGE_API_PRICES: Record<string, number> = {
   "gpt-6-luna": 0.0147,
   "gpt-6-sol": 0.294,
   "gpt-6.1-sol": 0.197,
+  "kimi-k3.1-pro": 0.294,
+  "qwen4-max": 0.13275,
+  "deepseek-v4.1-flash": 0.01932,
+  "glm-5.3": 0.3092,
 };
 
 const isMonthOnly = (date: string) => date.length === MONTH_ONLY_LENGTH;
@@ -79,9 +83,15 @@ const toEstimate = (row: UsageRow): UsageEstimate => ({
 const sharesPlanLimit = ({ model }: UsageRow) =>
   !MODELS_WITH_OTHER_LIMITS.some((prefix) => model.startsWith(prefix));
 
-export const usageFromRows = (rows: UsageRow[], planKey: string): Usage | undefined => {
+export const usageFromRows = (
+  rows: UsageRow[],
+  planKey: string,
+  modelKey?: string,
+): Usage | undefined => {
+  const matchesId = (row: UsageRow) =>
+    modelKey ? row.id === `${planKey}::${modelKey}` : row.id.startsWith(`${planKey}::`);
   const planRows = rows
-    .filter((row) => row.id.startsWith(`${planKey}::`) && sharesPlanLimit(row))
+    .filter((row) => matchesId(row) && sharesPlanLimit(row))
     .map((row) => ({ row, estimate: toEstimate(row) }));
   const [newest] = planRows
     .filter(({ row }) => TRUSTED_CONFIDENCE.includes(row.confidence))
@@ -96,4 +106,5 @@ export const usageFromRows = (rows: UsageRow[], planKey: string): Usage | undefi
   return { main, low: range[0], high: range.at(-1)! };
 };
 
-export const usageFor = (planKey: string) => usageFromRows(USAGE_ROWS, planKey);
+export const usageFor = (planKey: string, modelKey?: string) =>
+  usageFromRows(USAGE_ROWS, planKey, modelKey);
